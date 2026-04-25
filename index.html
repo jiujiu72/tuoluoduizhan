@@ -270,7 +270,23 @@
                     <p><strong>玩家 2 (蓝色):</strong> ↑ ← ↓ → 移动 | SPACE 加速旋转</p>
                     <p><strong>提示:</strong> 快速旋转的陀螺更容易击败对手！</p>
                 </div>
-                <button class="start-btn" onclick="startGame()">开始游戏</button>
+                <button class="start-btn" onclick="showTopSelection()">选择陀螺</button>
+            </div>
+            
+            <div id="topSelectionScreen" style="display: none; position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.9); border-radius: 12px; pointer-events: auto;">
+                <h1 class="screen-title">🎯 选择陀螺 🎯</h1>
+                <div style="display: flex; justify-content: space-around; width: 100%; margin: 20px 0;">
+                    <div style="text-align: center; color: #ff6b6b;">
+                        <h3>玩家 1 选择</h3>
+                        <div id="player1TopOptions" style="display: flex; gap: 20px; justify-content: center; margin: 20px 0;"></div>
+                    </div>
+                    <div style="text-align: center; color: #4ecdc4;">
+                        <h3>玩家 2 选择</h3>
+                        <div id="player2TopOptions" style="display: flex; gap: 20px; justify-content: center; margin: 20px 0;"></div>
+                    </div>
+                </div>
+                <button class="start-btn" onclick="startGameWithSelectedTops()" style="margin-top: 30px;">开始游戏</button>
+                <button class="start-btn" onclick="document.getElementById('topSelectionScreen').style.display='none'; document.getElementById('startScreen').style.display='flex'" style="background: #95a5a6; margin-top: 10px;">返回</button>
             </div>
             
             <div id="gameOverScreen">
@@ -282,6 +298,54 @@
     </div>
 
     <script>
+        // 陀螺类型定义
+        const TOP_TYPES = [
+            {
+                name: '攻击型',
+                color: '#ff6b6b',
+                attack: 1.5,
+                health: 80,
+                maxHealth: 80,
+                decayResistance: 1.2,
+                radius: 32,
+                description: '高攻击力，低血量',
+                icon: '⚔️'
+            },
+            {
+                name: '续航型',
+                color: '#4ecdc4',
+                attack: 0.8,
+                health: 150,
+                maxHealth: 150,
+                decayResistance: 0.7,
+                radius: 38,
+                description: '高血量，低攻击力',
+                icon: '🛡️'
+            },
+            {
+                name: '平衡型',
+                color: '#9b59b6',
+                attack: 1.0,
+                health: 100,
+                maxHealth: 100,
+                decayResistance: 1.0,
+                radius: 35,
+                description: '均衡属性',
+                icon: '⚖️'
+            },
+            {
+                name: '速度型',
+                color: '#f1c40f',
+                attack: 1.2,
+                health: 90,
+                maxHealth: 90,
+                decayResistance: 1.1,
+                radius: 30,
+                description: '高速度，中等攻击',
+                icon: '⚡'
+            }
+        ];
+
         // 游戏配置
         const CONFIG = {
             arenaWidth: 900,
@@ -303,25 +367,29 @@
         let isMuted = false;
         let particles = [];
         let screenShake = { x: 0, y: 0, intensity: 0 };
+        let selectedTop1 = 0; // 默认选择攻击型
+        let selectedTop2 = 1; // 默认选择续航型
 
         // 输入状态
         const keys = {};
 
         // 陀螺类
         class Top {
-            constructor(x, y, color, name, player) {
+            constructor(x, y, topType, name, player) {
                 this.x = x;
                 this.y = y;
-                this.radius = 35;
+                this.radius = topType.radius;
                 this.vx = 0;
                 this.vy = 0;
                 this.rotation = Math.random() * Math.PI * 2;
                 this.rotationSpeed = 3;
-                this.color = color;
+                this.color = topType.color;
                 this.name = name;
                 this.player = player;
-                this.health = 100;
-                this.maxHealth = 100;
+                this.health = topType.health;
+                this.maxHealth = topType.maxHealth;
+                this.attack = topType.attack;
+                this.decayResistance = topType.decayResistance;
                 this.wobble = 0;
                 this.wobbleSpeed = 0;
                 this.glowing = false;
@@ -433,6 +501,11 @@
                 this.trail.forEach(t => t.alpha *= 0.95);
                 this.trail = this.trail.filter(t => t.alpha > 0.05);
 
+                // 持续性掉血（基于转速和时间）
+                const decayRate = 0.05 + (1 - this.rotationSpeed / CONFIG.maxRotationSpeed) * 0.1;
+                this.health = Math.max(0, this.health - decayRate * (this.decayResistance || 1));
+                updateHealthBars();
+
                 // 最低转速
                 if (this.rotationSpeed < 0.5) {
                     this.rotationSpeed = 0.5;
@@ -469,6 +542,10 @@
 
                 ctx.rotate(this.rotation);
 
+                // 根据攻击属性调整外观
+                const attackLevel = this.attack || 1;
+                const healthLevel = (this.maxHealth / 100);
+
                 // 陀螺主体 - 多层圆形
                 const layers = 4;
                 for (let i = 0; i < layers; i++) {
@@ -492,32 +569,111 @@
                     ctx.fill();
                 }
 
-                // 装饰纹路
+                // 装饰纹路 - 根据类型不同
                 ctx.strokeStyle = this.lightenColor(this.color, 40);
                 ctx.lineWidth = 3;
-                for (let i = 0; i < 6; i++) {
-                    const angle = (i / 6) * Math.PI * 2;
-                    ctx.beginPath();
-                    ctx.moveTo(0, 0);
-                    ctx.lineTo(
-                        Math.cos(angle) * this.radius * 0.8,
-                        Math.sin(angle) * this.radius * 0.8
-                    );
-                    ctx.stroke();
+                
+                if (attackLevel > 1.2) {
+                    // 攻击型 - 锐利的三角形纹路
+                    for (let i = 0; i < 6; i++) {
+                        const angle = (i / 6) * Math.PI * 2;
+                        ctx.beginPath();
+                        ctx.moveTo(0, 0);
+                        const x = Math.cos(angle) * this.radius * 0.8;
+                        const y = Math.sin(angle) * this.radius * 0.8;
+                        ctx.lineTo(x, y);
+                        // 三角形尖端
+                        const x2 = Math.cos(angle) * this.radius * 0.9;
+                        const y2 = Math.sin(angle) * this.radius * 0.9;
+                        const x3 = Math.cos(angle + 0.1) * this.radius * 0.85;
+                        const y3 = Math.sin(angle + 0.1) * this.radius * 0.85;
+                        const x4 = Math.cos(angle - 0.1) * this.radius * 0.85;
+                        const y4 = Math.sin(angle - 0.1) * this.radius * 0.85;
+                        ctx.lineTo(x2, y2);
+                        ctx.lineTo(x3, y3);
+                        ctx.lineTo(x, y);
+                        ctx.lineTo(x4, y4);
+                        ctx.lineTo(x2, y2);
+                        ctx.fillStyle = this.lightenColor(this.color, 30);
+                        ctx.fill();
+                        ctx.stroke();
+                    }
+                } else if (healthLevel > 1.2) {
+                    // 续航型 - 厚实的环形纹路
+                    for (let i = 0; i < 3; i++) {
+                        const r = this.radius * (0.4 + i * 0.2);
+                        ctx.beginPath();
+                        ctx.arc(0, 0, r, 0, Math.PI * 2);
+                        ctx.stroke();
+                    }
+                } else if (attackLevel < 1) {
+                    // 平衡型 - 波浪纹路
+                    for (let i = 0; i < 6; i++) {
+                        const angle = (i / 6) * Math.PI * 2;
+                        ctx.beginPath();
+                        ctx.moveTo(0, 0);
+                        const x = Math.cos(angle) * this.radius * 0.8;
+                        const y = Math.sin(angle) * this.radius * 0.8;
+                        ctx.lineTo(x, y);
+                        ctx.stroke();
+                    }
+                } else {
+                    // 速度型 - 流线型纹路
+                    for (let i = 0; i < 8; i++) {
+                        const angle = (i / 8) * Math.PI * 2;
+                        ctx.beginPath();
+                        ctx.moveTo(0, 0);
+                        const x = Math.cos(angle) * this.radius * 0.8;
+                        const y = Math.sin(angle) * this.radius * 0.8;
+                        ctx.lineTo(x, y);
+                        ctx.stroke();
+                    }
                 }
 
-                // 中心凸起
+                // 中心凸起 - 根据类型调整
                 ctx.beginPath();
-                ctx.arc(0, 0, this.radius * 0.25, 0, Math.PI * 2);
+                const centerRadius = this.radius * (0.2 + (attackLevel - 1) * 0.1);
+                ctx.arc(0, 0, centerRadius, 0, Math.PI * 2);
                 const centerGradient = ctx.createRadialGradient(
                     -5, -5, 0,
-                    0, 0, this.radius * 0.25
+                    0, 0, centerRadius
                 );
                 centerGradient.addColorStop(0, '#ffffff');
                 centerGradient.addColorStop(0.5, this.lightenColor(this.color, 30));
                 centerGradient.addColorStop(1, this.darkenColor(this.color, 20));
                 ctx.fillStyle = centerGradient;
                 ctx.fill();
+
+                // 类型标记
+                if (attackLevel > 1.2) {
+                    // 攻击型标记
+                    ctx.fillStyle = '#ffeb3b';
+                    ctx.font = '16px Arial';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText('⚔️', 0, 0);
+                } else if (healthLevel > 1.2) {
+                    // 续航型标记
+                    ctx.fillStyle = '#4caf50';
+                    ctx.font = '16px Arial';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText('🛡️', 0, 0);
+                } else if (attackLevel < 1) {
+                    // 平衡型标记
+                    ctx.fillStyle = '#9c27b0';
+                    ctx.font = '16px Arial';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText('⚖️', 0, 0);
+                } else {
+                    // 速度型标记
+                    ctx.fillStyle = '#ff9800';
+                    ctx.font = '16px Arial';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText('⚡', 0, 0);
+                }
 
                 ctx.restore();
             }
@@ -584,6 +740,76 @@
         // 游戏对象
         let player1, player2;
 
+        // 显示陀螺选择界面
+        function showTopSelection() {
+            document.getElementById('startScreen').style.display = 'none';
+            document.getElementById('topSelectionScreen').style.display = 'flex';
+            document.getElementById('topSelectionScreen').style.flexDirection = 'column';
+            document.getElementById('topSelectionScreen').style.alignItems = 'center';
+            document.getElementById('topSelectionScreen').style.justifyContent = 'center';
+            
+            // 生成玩家1的陀螺选项
+            generateTopOptions('player1TopOptions', 0);
+            // 生成玩家2的陀螺选项
+            generateTopOptions('player2TopOptions', 1);
+        }
+
+        // 生成陀螺选项
+        function generateTopOptions(containerId, playerIndex) {
+            const container = document.getElementById(containerId);
+            container.innerHTML = '';
+            
+            TOP_TYPES.forEach((topType, index) => {
+                const topOption = document.createElement('div');
+                topOption.style.cssText = `
+                    width: 120px;
+                    padding: 15px;
+                    background: rgba(255,255,255,0.1);
+                    border: 3px solid ${topType.color};
+                    border-radius: 15px;
+                    cursor: pointer;
+                    transition: all 0.3s ease;
+                    text-align: center;
+                    ${playerIndex === 0 ? 'border-color: #ff6b6b;' : 'border-color: #4ecdc4;'}
+                `;
+                
+                topOption.onmouseenter = function() {
+                    this.style.transform = 'scale(1.05)';
+                    this.style.boxShadow = `0 0 20px ${topType.color}`;
+                };
+                
+                topOption.onmouseleave = function() {
+                    this.style.transform = 'scale(1)';
+                    this.style.boxShadow = 'none';
+                };
+                
+                topOption.onclick = function() {
+                    if (playerIndex === 0) {
+                        selectedTop1 = index;
+                        generateTopOptions('player1TopOptions', 0);
+                    } else {
+                        selectedTop2 = index;
+                        generateTopOptions('player2TopOptions', 1);
+                    }
+                };
+                
+                topOption.innerHTML = `
+                    <div style="font-size: 30px; margin-bottom: 10px;">${topType.icon}</div>
+                    <div style="font-weight: bold; color: ${topType.color}; margin-bottom: 5px;">${topType.name}</div>
+                    <div style="font-size: 12px; color: #ccc; margin-bottom: 5px;">${topType.description}</div>
+                    <div style="font-size: 10px; color: #aaa;">
+                        攻击: ${topType.attack}x<br>
+                        血量: ${topType.health}<br>
+                        大小: ${topType.radius}px
+                    </div>
+                    ${(playerIndex === 0 && selectedTop1 === index) || (playerIndex === 1 && selectedTop2 === index) ? 
+                        '<div style="margin-top: 10px; color: #ffeb3b; font-size: 12px;">✓ 已选择</div>' : ''}
+                `;
+                
+                container.appendChild(topOption);
+            });
+        }
+
         // 初始化游戏
         function initGame() {
             canvas = document.getElementById('gameCanvas');
@@ -607,13 +833,17 @@
             initAudio();
         }
 
-        function startGame() {
+        function startGameWithSelectedTops() {
             gameState = 'playing';
-            document.getElementById('startScreen').style.display = 'none';
+            document.getElementById('topSelectionScreen').style.display = 'none';
+            
+            // 使用选择的陀螺类型
+            const top1Type = TOP_TYPES[selectedTop1];
+            const top2Type = TOP_TYPES[selectedTop2];
             
             // 重置陀螺
-            player1 = new Top(250, 300, '#ff6b6b', '玩家 1', 1);
-            player2 = new Top(650, 300, '#4ecdc4', '玩家 2', 2);
+            player1 = new Top(250, 300, top1Type, `玩家 1 (${top1Type.name})`, 1);
+            player2 = new Top(650, 300, top2Type, `玩家 2 (${top2Type.name})`, 2);
             
             particles = [];
             updateHealthBars();
@@ -623,7 +853,14 @@
 
         function restartGame() {
             document.getElementById('gameOverScreen').style.display = 'none';
-            startGame();
+            showTopSelection();
+        }
+
+        function startGame() {
+            // 兼容旧的开始方式，使用默认陀螺
+            selectedTop1 = 0;
+            selectedTop2 = 1;
+            startGameWithSelectedTops();
         }
 
         function gameLoop() {
@@ -682,19 +919,20 @@
                 const vy = top2.vy - top1.vy;
                 const relSpeed = Math.sqrt(vx * vx + vy * vy);
 
-                // 转速差异影响
-                const rotationDiff = Math.abs(top1.rotationSpeed - top2.rotationSpeed);
+                // 计算每个陀螺的冲击力
+                const top1Impact = Math.sqrt(top1.vx * top1.vx + top1.vy * top1.vy) * (top1.rotationSpeed + 1);
+                const top2Impact = Math.sqrt(top2.vx * top2.vx + top2.vy * top2.vy) * (top2.rotationSpeed + 1);
 
                 // 计算伤害
-                const baseDamage = (relSpeed + rotationDiff * 0.5) * 0.5;
+                const baseDamage = (relSpeed + Math.abs(top1Impact - top2Impact) * 0.3) * 0.5;
                 const damage = Math.max(2, Math.min(15, baseDamage));
 
-                // 应用伤害给转速较慢的陀螺
-                if (top1.rotationSpeed < top2.rotationSpeed) {
-                    top1.takeDamage(damage);
+                // 应用伤害给冲击力较小的陀螺
+                if (top1Impact < top2Impact) {
+                    top1.takeDamage(damage * (top2.attack || 1));
                     top2.rotationSpeed *= 0.95;
                 } else {
-                    top2.takeDamage(damage);
+                    top2.takeDamage(damage * (top1.attack || 1));
                     top1.rotationSpeed *= 0.95;
                 }
 
