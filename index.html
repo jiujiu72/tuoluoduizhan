@@ -501,9 +501,12 @@
                 this.trail.forEach(t => t.alpha *= 0.95);
                 this.trail = this.trail.filter(t => t.alpha > 0.05);
 
-                // 持续性掉血（基于转速和时间）
-                const decayRate = 0.05 + (1 - this.rotationSpeed / CONFIG.maxRotationSpeed) * 0.1;
-                this.health = Math.max(0, this.health - decayRate * (this.decayResistance || 1));
+                // 持续性掉血（基于百分比和转速）
+                // 转速越低，掉血百分比越高（每帧约0.1-0.3%）
+                const rotationFactor = 1 - (this.rotationSpeed / CONFIG.maxRotationSpeed);
+                const baseDecayPercent = 0.001;
+                const decayPercent = baseDecayPercent * (1 + rotationFactor * 2) * (this.decayResistance || 1);
+                this.health = Math.max(0, this.health * (1 - decayPercent));
                 updateHealthBars();
 
                 // 最低转速
@@ -763,24 +766,32 @@
                 const topOption = document.createElement('div');
                 topOption.style.cssText = `
                     width: 120px;
-                    padding: 15px;
+                    height: 180px;
+                    padding: 10px;
                     background: rgba(255,255,255,0.1);
-                    border: 3px solid ${topType.color};
+                    border: 3px solid ${playerIndex === 0 ? '#ff6b6b' : '#4ecdc4'};
                     border-radius: 15px;
                     cursor: pointer;
                     transition: all 0.3s ease;
                     text-align: center;
-                    ${playerIndex === 0 ? 'border-color: #ff6b6b;' : 'border-color: #4ecdc4;'}
+                    overflow: hidden;
+                    box-sizing: border-box;
+                    display: flex;
+                    flex-direction: column;
+                    align-items: center;
+                    justify-content: flex-start;
                 `;
                 
                 topOption.onmouseenter = function() {
                     this.style.transform = 'scale(1.05)';
                     this.style.boxShadow = `0 0 20px ${topType.color}`;
+                    this.style.zIndex = '100';
                 };
                 
                 topOption.onmouseleave = function() {
                     this.style.transform = 'scale(1)';
                     this.style.boxShadow = 'none';
+                    this.style.zIndex = '1';
                 };
                 
                 topOption.onclick = function() {
@@ -793,17 +804,18 @@
                     }
                 };
                 
+                const isSelected = (playerIndex === 0 && selectedTop1 === index) || (playerIndex === 1 && selectedTop2 === index);
+                
                 topOption.innerHTML = `
-                    <div style="font-size: 30px; margin-bottom: 10px;">${topType.icon}</div>
-                    <div style="font-weight: bold; color: ${topType.color}; margin-bottom: 5px;">${topType.name}</div>
-                    <div style="font-size: 12px; color: #ccc; margin-bottom: 5px;">${topType.description}</div>
-                    <div style="font-size: 10px; color: #aaa;">
-                        攻击: ${topType.attack}x<br>
-                        血量: ${topType.health}<br>
-                        大小: ${topType.radius}px
+                    <div style="font-size: 24px; margin-bottom: 5px; line-height: 1;">${topType.icon}</div>
+                    <div style="font-weight: bold; color: ${topType.color}; margin-bottom: 3px; font-size: 14px; word-wrap: break-word; width: 100%;">${topType.name}</div>
+                    <div style="font-size: 10px; color: #ccc; margin-bottom: 3px; line-height: 1.2; width: 100%; overflow: hidden; text-overflow: ellipsis;">${topType.description}</div>
+                    <div style="font-size: 9px; color: #aaa; width: 100%; overflow: hidden;">
+                        <div style="margin: 1px 0;">攻击: ${topType.attack}x</div>
+                        <div style="margin: 1px 0;">血量: ${topType.health}</div>
+                        <div style="margin: 1px 0;">大小: ${topType.radius}px</div>
                     </div>
-                    ${(playerIndex === 0 && selectedTop1 === index) || (playerIndex === 1 && selectedTop2 === index) ? 
-                        '<div style="margin-top: 10px; color: #ffeb3b; font-size: 12px;">✓ 已选择</div>' : ''}
+                    ${isSelected ? '<div style="margin-top: 5px; color: #ffeb3b; font-size: 11px; font-weight: bold;">✓ 已选择</div>' : ''}
                 `;
                 
                 container.appendChild(topOption);
@@ -1049,8 +1061,11 @@
             const p1Health = document.getElementById('player1Health');
             const p2Health = document.getElementById('player2Health');
             
-            p1Health.style.width = `${Math.max(0, player1.health)}%`;
-            p2Health.style.width = `${Math.max(0, player2.health)}%`;
+            const p1Percent = player1 ? (player1.health / player1.maxHealth * 100) : 100;
+            const p2Percent = player2 ? (player2.health / player2.maxHealth * 100) : 100;
+            
+            p1Health.style.width = `${Math.max(0, p1Percent)}%`;
+            p2Health.style.width = `${Math.max(0, p2Percent)}%`;
         }
 
         function endGame() {
